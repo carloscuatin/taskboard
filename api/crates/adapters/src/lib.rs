@@ -1,3 +1,9 @@
+#[allow(dead_code)]
+mod argon2_password_hasher;
+
+#[cfg(test)]
+mod test_support;
+
 #[cfg(test)]
 mod tests {
     #[test]
