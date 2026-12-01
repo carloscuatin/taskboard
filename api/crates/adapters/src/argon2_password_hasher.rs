@@ -62,8 +62,8 @@ impl PasswordVerifier for Argon2PasswordHasher {
         let hash = hash.clone();
 
         let result = run_blocking(move || {
-            let parsed_hash = phc::PasswordHash::new(hash.as_str())
-                .map_err(|error| Argon2Error::Hashing(error.into()))?;
+            let parsed_hash =
+                phc::PasswordHash::new(hash.as_str()).map_err(Argon2Error::UnreadableHash)?;
 
             match argon2.verify_password(password.expose().as_bytes(), &parsed_hash) {
                 Ok(()) => Ok(true),

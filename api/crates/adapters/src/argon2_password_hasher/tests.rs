@@ -20,6 +20,23 @@ fn verifies(hasher: &Argon2PasswordHasher, text: &str, hash: &PasswordHash) -> b
     run(hasher.verify(password(text), hash)).expect("the hash can be read")
 }
 
+fn verification_fault(stored: &str) -> BoxError {
+    let hash = PasswordHash::new(stored.to_string());
+
+    run(cheap_hasher().verify(password("horse-battery-staple"), &hash))
+        .expect_err("a hash that cannot be used is a fault")
+}
+
+fn assert_unreadable(stored: &str) {
+    let error = verification_fault(stored);
+
+    assert!(matches!(
+        error.downcast_ref::<Argon2Error>(),
+        Some(Argon2Error::UnreadableHash(_))
+    ));
+    assert!(error.source().is_some());
+}
+
 #[test]
 fn blocking_work_runs_on_another_thread() {
     let caller = thread::current().id();
@@ -104,4 +121,42 @@ fn a_hash_with_a_lower_cost_still_verifies() {
 
     assert!(verifies(&recommended, "horse-battery-staple", &hash));
     assert!(!verifies(&recommended, "correct-horse-battery", &hash));
+}
+
+#[test]
+fn text_that_is_not_a_hash_is_a_fault() {
+    assert_unreadable("not-a-password-hash");
+}
+
+#[test]
+fn an_empty_hash_is_a_fault() {
+    assert_unreadable("");
+}
+
+#[test]
+fn a_bcrypt_hash_is_a_fault() {
+    // The shape of a bcrypt hash with made-up content.
+    let stored = format!("$2b$12${}", "a".repeat(53));
+
+    verification_fault(&stored);
+}
+
+#[test]
+fn a_verification_fault_does_not_carry_the_password() {
+    let error = verification_fault("not-a-password-hash");
+
+    assert!(!format!("{error:?}").contains("horse-battery-staple"));
+    assert!(!format!("{error}").contains("horse-battery-staple"));
+    assert!(!error.to_string().is_empty());
+}
+
+#[test]
+fn a_readable_hash_that_cannot_be_checked_is_a_fault() {
+    // Valid PHC text with made-up content, so it gets past parsing and fails afterwards.
+    let error = verification_fault("$not-argon2$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA");
+
+    assert!(matches!(
+        error.downcast_ref::<Argon2Error>(),
+        Some(Argon2Error::Hashing(_))
+    ));
 }
