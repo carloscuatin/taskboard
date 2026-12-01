@@ -37,6 +37,9 @@ fn assert_unreadable(stored: &str) {
     assert!(error.source().is_some());
 }
 
+/// Compiles only for a value that can move to another thread; there is nothing to run.
+fn assert_send<T: Send>(_: &T) {}
+
 #[test]
 fn blocking_work_runs_on_another_thread() {
     let caller = thread::current().id();
@@ -174,4 +177,14 @@ fn verifying_against_the_decoy_is_an_answer() {
     let decoy = run(hasher.decoy_hash()).expect("computes the decoy");
 
     assert!(!verifies(&hasher, "horse-battery-staple", &decoy));
+}
+
+#[test]
+fn the_hashing_futures_are_send() {
+    let hasher = cheap_hasher();
+    let stored = PasswordHash::new("fake-hash-value".to_string());
+
+    assert_send(&hasher.hash(password("horse-battery-staple")));
+    assert_send(&hasher.verify(password("horse-battery-staple"), &stored));
+    assert_send(&hasher.decoy_hash());
 }
