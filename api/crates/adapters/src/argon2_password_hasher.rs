@@ -2,17 +2,10 @@ mod error;
 
 pub use error::Argon2Error;
 
-use argon2::password_hash::PasswordHasher as _;
-use argon2::password_hash::{self, PasswordVerifier as _, phc};
+use argon2::password_hash::{self, PasswordHasher as _, PasswordVerifier as _, phc};
 use argon2::{Algorithm, Argon2, Params, Version};
 use taskboard_application::{BoxError, PasswordHasher, PasswordVerifier};
 use taskboard_domain::{Password, PasswordHash};
-
-/// The OWASP minimum for argon2id. Written out so that a new library default cannot
-/// change the cost of new hashes unnoticed.
-const MEMORY_KIB: u32 = 19 * 1024;
-const ITERATIONS: u32 = 2;
-const PARALLELISM: u32 = 1;
 
 #[derive(Debug, Clone)]
 pub struct Argon2PasswordHasher {
@@ -20,10 +13,27 @@ pub struct Argon2PasswordHasher {
 }
 
 impl Argon2PasswordHasher {
+    // The OWASP minimum for argon2id, written out so that a new library default cannot
+    // change the cost of new hashes unnoticed.
+    const MEMORY_KIB: u32 = 19 * 1024;
+    const ITERATIONS: u32 = 2;
+    const PARALLELISM: u32 = 1;
+
+    const DECOY_TEXT: &str = "text behind the decoy hash";
+
     pub fn new() -> Self {
-        let params = Params::new(MEMORY_KIB, ITERATIONS, PARALLELISM, None)
+        let params = Params::new(Self::MEMORY_KIB, Self::ITERATIONS, Self::PARALLELISM, None)
             .expect("the recommended cost is within the limits of argon2");
         Self::with_params(params)
+    }
+
+    /// A login verifies an unknown email against this hash, so that it costs the same as a
+    /// known one. It is computed here because a hash written by hand would keep its old cost.
+    pub async fn decoy_hash(&self) -> Result<PasswordHash, BoxError> {
+        let password = Password::parse(Self::DECOY_TEXT.to_string())
+            .expect("the decoy text meets the password policy");
+
+        self.hash(password).await
     }
 
     // Private so that no caller outside the crate can lower the cost.

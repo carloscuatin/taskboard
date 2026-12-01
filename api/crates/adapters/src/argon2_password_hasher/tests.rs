@@ -160,3 +160,18 @@ fn a_readable_hash_that_cannot_be_checked_is_a_fault() {
         Some(Argon2Error::Hashing(_))
     ));
 }
+
+#[test]
+fn the_decoy_carries_the_hasher_cost() {
+    let decoy = run(cheap_hasher().decoy_hash()).expect("computes the decoy");
+
+    assert!(decoy.as_str().starts_with("$argon2id$v=19$m=8,t=1,p=1$"));
+}
+
+#[test]
+fn verifying_against_the_decoy_is_an_answer() {
+    let hasher = cheap_hasher();
+    let decoy = run(hasher.decoy_hash()).expect("computes the decoy");
+
+    assert!(!verifies(&hasher, "horse-battery-staple", &decoy));
+}
