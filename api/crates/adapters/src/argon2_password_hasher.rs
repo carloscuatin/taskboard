@@ -1,3 +1,4 @@
+mod blocking;
 mod error;
 
 pub use error::Argon2Error;
@@ -6,6 +7,8 @@ use argon2::password_hash::{self, PasswordHasher as _, PasswordVerifier as _, ph
 use argon2::{Algorithm, Argon2, Params, Version};
 use taskboard_application::{BoxError, PasswordHasher, PasswordVerifier};
 use taskboard_domain::{Password, PasswordHash};
+
+use blocking::run_blocking;
 
 #[derive(Debug, Clone)]
 pub struct Argon2PasswordHasher {
@@ -85,19 +88,6 @@ impl PasswordVerifier for Argon2PasswordHasher {
 
         Ok(result?)
     }
-}
-
-/// Hashing takes tens of milliseconds of CPU without yielding, which would stall every
-/// request sharing an async thread.
-async fn run_blocking<F, T>(work: F) -> Result<T, Argon2Error>
-where
-    F: FnOnce() -> T + Send + 'static,
-    T: Send + 'static,
-{
-    // The join error of a panic prints the panic message, which could carry the password.
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|_| Argon2Error::TaskFailed)
 }
 
 #[cfg(test)]
