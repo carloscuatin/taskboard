@@ -3,8 +3,9 @@ mod error;
 pub use error::Argon2Error;
 
 use argon2::password_hash::PasswordHasher as _;
+use argon2::password_hash::{self, PasswordVerifier as _, phc};
 use argon2::{Algorithm, Argon2, Params, Version};
-use taskboard_application::{BoxError, PasswordHasher};
+use taskboard_application::{BoxError, PasswordHasher, PasswordVerifier};
 use taskboard_domain::{Password, PasswordHash};
 
 /// The OWASP minimum for argon2id. Written out so that a new library default cannot
@@ -52,6 +53,27 @@ impl PasswordHasher for Argon2PasswordHasher {
         .map_err(Argon2Error::Hashing)?;
 
         Ok(hash)
+    }
+}
+
+impl PasswordVerifier for Argon2PasswordHasher {
+    async fn verify(&self, password: Password, hash: &PasswordHash) -> Result<bool, BoxError> {
+        let argon2 = self.argon2.clone();
+        let hash = hash.clone();
+
+        let result = run_blocking(move || {
+            let parsed_hash = phc::PasswordHash::new(hash.as_str())
+                .map_err(|error| Argon2Error::Hashing(error.into()))?;
+
+            match argon2.verify_password(password.expose().as_bytes(), &parsed_hash) {
+                Ok(()) => Ok(true),
+                Err(password_hash::Error::PasswordInvalid) => Ok(false),
+                Err(error) => Err(Argon2Error::Hashing(error)),
+            }
+        })
+        .await?;
+
+        Ok(result?)
     }
 }
 
