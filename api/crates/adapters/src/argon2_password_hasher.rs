@@ -78,6 +78,12 @@ impl PasswordVerifier for Argon2PasswordHasher {
             let parsed_hash =
                 phc::PasswordHash::new(hash.as_str()).map_err(Argon2Error::UnreadableHash)?;
 
+            // Without a salt or an output the library has nothing to compute and answers
+            // that the password is wrong, which would hide a damaged hash.
+            let (Some(_), Some(_)) = (&parsed_hash.salt, &parsed_hash.hash) else {
+                return Err(Argon2Error::UnreadableHash(phc::Error::MissingField));
+            };
+
             match argon2.verify_password(password.expose().as_bytes(), &parsed_hash) {
                 Ok(()) => Ok(true),
                 Err(password_hash::Error::PasswordInvalid) => Ok(false),

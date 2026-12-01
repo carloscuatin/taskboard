@@ -188,3 +188,13 @@ fn the_hashing_futures_are_send() {
     assert_send(&hasher.verify(password("horse-battery-staple"), &stored));
     assert_send(&hasher.decoy_hash());
 }
+
+#[test]
+fn a_hash_without_a_salt_or_an_output_is_a_fault() {
+    assert_unreadable("$argon2id$v=19$m=8,t=1,p=1");
+}
+
+#[test]
+fn a_hash_without_an_output_is_a_fault() {
+    assert_unreadable("$argon2id$v=19$m=8,t=1,p=1$c2FsdHNhbHQ");
+}
