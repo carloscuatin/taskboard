@@ -1,8 +1,9 @@
-#[allow(dead_code)]
 mod argon2_password_hasher;
 
 #[cfg(test)]
 mod test_support;
+
+pub use argon2_password_hasher::{Argon2Error, Argon2PasswordHasher};
 
 #[cfg(test)]
 mod tests {
