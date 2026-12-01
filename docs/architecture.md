@@ -10,8 +10,10 @@ The four API crates and the Vue app build, and every gate passes. The domain has
 `Email` and `Password`, which can only be obtained by parsing text, an opaque `PasswordHash`, an
 opaque `UserId` and the `User` entity that holds an id, an email and a password hash.
 `application` has the register user and login use cases with their ports, `UserRepository`
-(`add` and `find_by_email`), `PasswordHasher` and `PasswordVerifier`; no adapter, endpoint or table
-implements them yet, and login does not issue tokens yet.
+(`add` and `find_by_email`), `PasswordHasher` and `PasswordVerifier`. `adapters` has its first
+adapter, `Argon2PasswordHasher`, which implements the two password ports with argon2id and computes
+the decoy hash of the login. No endpoint or table uses it yet, nothing implements `UserRepository`,
+and login does not issue tokens yet.
 
 ## Decisions
 
@@ -23,15 +25,17 @@ a static SPA, Pinia, Vue Router and TanStack Query, in a separate `web/` directo
 repository, so a contract change and its client land in one pull request.
 
 **Layers are crates.** `domain` has no workspace dependencies; `application` (use cases and ports)
-depends on `domain`; `adapters` (Postgres, hashing, tokens) depends on `application`; `api` (HTTP and
-wiring) depends on both. The compiler rejects an import against the arrow. `cargo deny` closes the
-other gap: `sqlx`, `argon2`, `jsonwebtoken`, `axum`, `utoipa` and `tokio` may be dependencies of the
-outer crates only.
+depends on `domain`; `adapters` (Postgres, hashing, tokens) depends on `application` and `domain`;
+`api` (HTTP and wiring) depends on `application` and `adapters`. The compiler rejects an import
+against the arrow. `cargo deny` closes the other gap: `sqlx`, `argon2`, `jsonwebtoken`, `axum`,
+`utoipa` and `tokio` may be dependencies of the outer crates only.
 
 **Ports are traits in `application`** whose methods return a `Send` future
 (`-> impl Future<Output = ...> + Send`), because a plain `async fn` in a public trait cannot promise
 `Send`. A use case is generic over its ports and is tested with hand-written doubles and a minimal
-`block_on` from the standard library, with no runtime, database or third-party crate.
+`block_on` from the standard library, with no runtime, database or third-party crate. An adapter is
+tested against the real library it wraps; the hashing tests build a tokio runtime inside the test
+and need no database.
 
 **Everything runs in Docker.** Rust, Node and Postgres never run on the host, because build scripts
 and procedural macros of third-party crates would otherwise execute on it. Build output and
@@ -45,6 +49,11 @@ validated in CI and the local hook only checks formatting).
 ### 2. Authentication and authorization
 
 - Passwords are hashed with argon2id and never stored or logged in clear text.
+- The cost is the OWASP minimum, 19 MiB of memory, 2 passes and 1 thread, written in the adapter so
+  that a new library default cannot change it. Every hash has its own random salt and is kept as a
+  PHC string, and verification uses the cost written in that string, so older hashes keep working
+  after the cost changes. A hash that cannot be read or checked is a fault, never a wrong password.
+- Hashing and verifying run on the blocking thread pool, so they do not stall other requests.
 - A short-lived access token (JWT, 15 minutes) and an opaque refresh token, stored hashed and
   rotated on every use. Reusing a rotated token revokes the whole token family.
 - Tokens travel in `httpOnly`, `Secure`, `SameSite=Lax` cookies. Requests that change state also
@@ -69,7 +78,8 @@ validated in CI and the local hook only checks formatting).
 - Imports go in three groups separated by a blank line: `std`, external crates, then `crate` and
   `super`. `rustfmt` sorts each group but cannot create the groups on the stable toolchain.
 - In a file the main type comes first, then its inherent `impl`, then its trait impls.
-- The error of a type lives in an `error.rs` next to it, and so do private helpers in `rules.rs`.
+- The error of a type lives in an `error.rs` next to it. Private helpers that get their own file sit
+  there too, named after what they hold, such as `rules.rs` or `blocking.rs`.
 - Unit tests live in a `tests.rs` child module (`#[cfg(test)] mod tests;`), so they can reach the
   private fields of their parent.
 - A comment says why, never what: it stays only if deleting it leaves something that the code does
