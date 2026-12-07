@@ -19,12 +19,15 @@ async fn add_user(repository: &PostgresUserRepository, address: &str) {
         .expect("add user");
 }
 
-async fn find_user(repository: &PostgresUserRepository, address: &str) -> User {
+async fn look_up(repository: &PostgresUserRepository, address: &str) -> Option<User> {
     repository
         .find_by_email(&email(address))
         .await
-        .expect("find user")
-        .expect("the user exists")
+        .expect("look up user")
+}
+
+async fn find_user(repository: &PostgresUserRepository, address: &str) -> User {
+    look_up(repository, address).await.expect("the user exists")
 }
 
 #[sqlx::test]
@@ -66,6 +69,32 @@ async fn reads_the_id_stored_in_the_row(pool: PgPool) {
         .expect("read the id");
 
     assert_eq!(Uuid::from_u128(user.id().as_u128()).to_string(), stored);
+}
+
+#[sqlx::test]
+async fn finds_a_user_by_a_differently_written_email(pool: PgPool) {
+    let repository = PostgresUserRepository::new(pool);
+
+    add_user(&repository, "user@example.com").await;
+    let user = find_user(&repository, " User@Example.COM ").await;
+
+    assert_eq!(user.email().as_str(), "user@example.com");
+}
+
+#[sqlx::test]
+async fn finds_nobody_in_an_empty_store(pool: PgPool) {
+    let repository = PostgresUserRepository::new(pool);
+
+    assert!(look_up(&repository, "nobody@example.com").await.is_none());
+}
+
+#[sqlx::test]
+async fn finds_nobody_for_an_email_it_does_not_hold(pool: PgPool) {
+    let repository = PostgresUserRepository::new(pool);
+
+    add_user(&repository, "user@example.com").await;
+
+    assert!(look_up(&repository, "nobody@example.com").await.is_none());
 }
 
 #[sqlx::test]
