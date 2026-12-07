@@ -22,7 +22,7 @@ env: .env
 	@umask 077; \
 	tmp=$$(mktemp .env.XXXXXX) && \
 	pw=$$(openssl rand -hex 16) && \
-	printf 'POSTGRES_PASSWORD=%s\nDATABASE_URL=postgres://taskboard:%s@localhost:5432/taskboard\n' "$$pw" "$$pw" > "$$tmp" && \
+	printf 'POSTGRES_PASSWORD=%s\n' "$$pw" > "$$tmp" && \
 	{ mv -n "$$tmp" .env || test -s .env; }
 
 build: env ; docker compose build api web

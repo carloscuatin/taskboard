@@ -34,6 +34,7 @@ Single gates: `api-fmt-check`, `api-lint`, `api-test`, `api-build`, `api-deny`, 
 The Postgres password lives in `.env`, which is git-ignored. Every `make` target that calls Docker
 Compose creates it if it is missing; `make env` does the same on its own and never overwrites an
 existing file. Calling `docker compose` directly without `.env` fails with a message pointing here.
+If port 5432 is already taken on your machine, set `POSTGRES_PORT` in `.env`.
 
 Postgres applies `POSTGRES_PASSWORD` only when it initializes an empty volume. If the `pgdata` volume
 already exists with another password, the API and host clients fail with `password authentication
