@@ -43,6 +43,26 @@ async fn count_users(pool: &PgPool) -> i64 {
         .expect("count users")
 }
 
+fn unexpected(result: Result<(), AddUserError>) -> BoxError {
+    match result {
+        Err(AddUserError::Unexpected(error)) => error,
+        other => panic!("expected an unexpected error, got {other:?}"),
+    }
+}
+
+/// A rejection other than a repeated email, whose detail Postgres fills with the whole row.
+async fn rejected_by_the_database(pool: PgPool) -> BoxError {
+    sqlx::query(
+        "ALTER TABLE users ADD CONSTRAINT test_reject CHECK (password_hash <> 'fake-hash-value')",
+    )
+    .execute(&pool)
+    .await
+    .expect("add the constraint");
+    let repository = PostgresUserRepository::new(pool);
+
+    unexpected(try_add(&repository, "user@example.com", "fake-hash-value").await)
+}
+
 #[sqlx::test]
 async fn finds_the_user_it_added(pool: PgPool) {
     let repository = PostgresUserRepository::new(pool);
@@ -161,6 +181,48 @@ async fn lets_only_one_of_two_simultaneous_registrations_win(pool: PgPool) {
         .count();
     assert_eq!((saved, taken), (1, 1), "{results:?}");
     assert_eq!(count_users(&pool).await, 1);
+}
+
+#[sqlx::test]
+async fn reports_another_rejection_with_its_code_and_constraint(pool: PgPool) {
+    let error = rejected_by_the_database(pool).await;
+
+    let text = format!("{error:?}");
+    assert!(text.contains("23514"), "{text}");
+    assert!(text.contains("test_reject"), "{text}");
+}
+
+#[sqlx::test]
+async fn never_carries_the_row_values_in_its_errors(pool: PgPool) {
+    let error = rejected_by_the_database(pool).await;
+
+    let mut link: Option<&dyn std::error::Error> = Some(error.as_ref());
+    while let Some(current) = link {
+        for text in [format!("{current:?}"), current.to_string()] {
+            assert!(!text.is_empty());
+            assert!(!text.contains("fake-hash-value"), "{text}");
+            assert!(!text.contains("user@example.com"), "{text}");
+        }
+        link = current.source();
+    }
+}
+
+#[sqlx::test]
+async fn reports_a_closed_database_as_unexpected_when_adding(pool: PgPool) {
+    let repository = PostgresUserRepository::new(pool.clone());
+    pool.close().await;
+
+    unexpected(try_add(&repository, "user@example.com", "fake-hash-value").await);
+}
+
+#[sqlx::test]
+async fn reports_a_closed_database_as_an_error_when_looking_up(pool: PgPool) {
+    let repository = PostgresUserRepository::new(pool.clone());
+    pool.close().await;
+
+    let result = repository.find_by_email(&email("user@example.com")).await;
+
+    assert!(result.is_err(), "{result:?}");
 }
 
 #[sqlx::test]

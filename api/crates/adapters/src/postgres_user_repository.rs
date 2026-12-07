@@ -1,3 +1,7 @@
+mod error;
+
+pub use error::PostgresError;
+
 use sqlx::PgPool;
 use taskboard_application::{AddUserError, BoxError, UserRepository};
 use taskboard_domain::{Email, PasswordHash, User, UserId};
@@ -26,7 +30,7 @@ impl UserRepository for PostgresUserRepository {
         )
         .execute(&self.pool)
         .await
-        .map_err(|error| AddUserError::Unexpected(error.into()))?;
+        .map_err(|error| AddUserError::Unexpected(PostgresError::from(error).into()))?;
 
         if result.rows_affected() == 0 {
             return Err(AddUserError::EmailTaken);
@@ -41,7 +45,8 @@ impl UserRepository for PostgresUserRepository {
             email.as_str()
         )
         .fetch_optional(&self.pool)
-        .await?;
+        .await
+        .map_err(PostgresError::from)?;
 
         Ok(row.map(|row| {
             User::new(
