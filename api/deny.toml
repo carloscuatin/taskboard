@@ -1,5 +1,6 @@
-# Third-party crates that only the outer layers may use. `wrappers` lists the only workspace
-# crates allowed to depend on each one directly, so `domain` and `application` stay free of them.
+# Third-party crates that only the outer layers may use, so `domain` and `application` stay free of
+# them. `wrappers` lists the only crates allowed to depend on each one directly: workspace crates,
+# plus third-party crates that run on it. An entry without `wrappers` has no user yet.
 [graph]
 all-features = true
 
@@ -9,19 +10,23 @@ version = 2
 [licenses]
 version = 2
 private = { ignore = true }
-allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "ISC", "Zlib", "CC0-1.0"]
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib"]
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+skip = [
+  { crate = "syn@2.0.119", reason = "some procedural macros have not moved to the newer major" },
+  { crate = "hashbrown@0.16.1", reason = "a third-party dependency still asks for the older line" },
+]
 deny = [
   { name = "sqlx", wrappers = ["taskboard-adapters"] },
   { name = "argon2", wrappers = ["taskboard-adapters"] },
-  { name = "jsonwebtoken", wrappers = ["taskboard-adapters"] },
-  { name = "axum", wrappers = ["taskboard-api"] },
-  { name = "utoipa", wrappers = ["taskboard-api"] },
-  { name = "tokio", wrappers = ["taskboard-adapters", "taskboard-api"] },
+  { name = "jsonwebtoken" },
+  { name = "axum" },
+  { name = "utoipa" },
+  { name = "tokio", wrappers = ["taskboard-adapters", "sqlx-core", "sqlx-macros-core", "tokio-stream"] },
 ]
 
 [sources]
