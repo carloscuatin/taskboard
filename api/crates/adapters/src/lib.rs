@@ -5,6 +5,7 @@ mod postgres_user_repository;
 mod test_support;
 
 pub use argon2_password_hasher::{Argon2Error, Argon2PasswordHasher};
+pub use postgres_user_repository::PostgresUserRepository;
 
 #[cfg(test)]
 mod tests {
