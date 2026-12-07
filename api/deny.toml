@@ -22,6 +22,9 @@ skip = [
 ]
 deny = [
   { name = "sqlx", wrappers = ["taskboard-adapters"] },
+  # The parts of sqlx, so no layer can reach the database through one of them.
+  { name = "sqlx-core", wrappers = ["sqlx", "sqlx-macros", "sqlx-macros-core", "sqlx-postgres"] },
+  { name = "sqlx-postgres", wrappers = ["sqlx", "sqlx-macros-core"] },
   { name = "argon2", wrappers = ["taskboard-adapters"] },
   { name = "jsonwebtoken" },
   { name = "axum" },
