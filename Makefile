@@ -3,7 +3,7 @@ WEB = docker compose run --rm --no-deps web sh -c
 
 .DEFAULT_GOAL := build
 
-.PHONY: env build up down api-fmt api-fmt-check api-lint api-test api-build api-deny api-lock api-dev api-shell \
+.PHONY: env build up down api-fmt api-fmt-check api-lint api-test api-build api-deny api-lock api-prepare api-dev api-shell \
         web-install web-dev web-format web-format-check web-lint web-typecheck web-test web-build web-shell \
         check hooks clean
 
@@ -38,6 +38,9 @@ api-build:      env ; $(API) cargo build --workspace --locked
 api-deny:       env ; $(API) cargo deny check
 # The one way to change Cargo.lock on purpose: the gates run --locked and fail on a stale lock.
 api-lock:       env ; $(API) cargo fetch
+# Regenerates api/.sqlx after a query or a migration changes. It needs the database.
+api-prepare:    env ; docker compose run --rm api sh -c \
+                      'sqlx migrate run --source crates/adapters/migrations && cargo sqlx prepare --workspace -- --all-targets --locked'
 # Rebuilds and restarts the API on every save under crates/ or in a Cargo.toml. --no-deps because
 # the API does not use the database yet; drop it once the server needs Postgres, and run make up first.
 api-dev:        env ; docker compose run --rm --no-deps --service-ports api \
