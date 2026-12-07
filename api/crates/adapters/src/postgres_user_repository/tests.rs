@@ -9,12 +9,18 @@ fn email(text: &str) -> Email {
     Email::parse(text).expect("valid email")
 }
 
-async fn add_user(repository: &PostgresUserRepository, address: &str) {
+async fn try_add(
+    repository: &PostgresUserRepository,
+    address: &str,
+    hash: &str,
+) -> Result<(), AddUserError> {
     repository
-        .add(
-            &email(address),
-            &PasswordHash::new("fake-hash-value".to_string()),
-        )
+        .add(&email(address), &PasswordHash::new(hash.to_string()))
+        .await
+}
+
+async fn add_user(repository: &PostgresUserRepository, address: &str) {
+    try_add(repository, address, "fake-hash-value")
         .await
         .expect("add user");
 }
@@ -28,6 +34,13 @@ async fn look_up(repository: &PostgresUserRepository, address: &str) -> Option<U
 
 async fn find_user(repository: &PostgresUserRepository, address: &str) -> User {
     look_up(repository, address).await.expect("the user exists")
+}
+
+async fn count_users(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(pool)
+        .await
+        .expect("count users")
 }
 
 #[sqlx::test]
@@ -98,6 +111,59 @@ async fn finds_nobody_for_an_email_it_does_not_hold(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn rejects_a_repeated_email_and_keeps_the_first_hash(pool: PgPool) {
+    let repository = PostgresUserRepository::new(pool);
+
+    try_add(&repository, "user@example.com", "first-hash")
+        .await
+        .expect("add user");
+    let result = try_add(&repository, "user@example.com", "second-hash").await;
+
+    assert!(
+        matches!(result, Err(AddUserError::EmailTaken)),
+        "{result:?}"
+    );
+    let user = find_user(&repository, "user@example.com").await;
+    assert_eq!(user.password_hash().as_str(), "first-hash");
+}
+
+#[sqlx::test]
+async fn rejects_a_differently_written_repeated_email(pool: PgPool) {
+    let repository = PostgresUserRepository::new(pool);
+
+    add_user(&repository, "user@example.com").await;
+    let result = try_add(&repository, " User@Example.COM ", "fake-hash-value").await;
+
+    assert!(
+        matches!(result, Err(AddUserError::EmailTaken)),
+        "{result:?}"
+    );
+}
+
+#[sqlx::test]
+async fn lets_only_one_of_two_simultaneous_registrations_win(pool: PgPool) {
+    let repository = PostgresUserRepository::new(pool.clone());
+
+    let attempts = [repository.clone(), repository].map(|repository| {
+        tokio::spawn(
+            async move { try_add(&repository, "race@example.com", "fake-hash-value").await },
+        )
+    });
+    let mut results = Vec::new();
+    for attempt in attempts {
+        results.push(attempt.await.expect("the task finishes"));
+    }
+
+    let saved = results.iter().filter(|result| result.is_ok()).count();
+    let taken = results
+        .iter()
+        .filter(|result| matches!(result, Err(AddUserError::EmailTaken)))
+        .count();
+    assert_eq!((saved, taken), (1, 1), "{results:?}");
+    assert_eq!(count_users(&pool).await, 1);
+}
+
+#[sqlx::test]
 async fn the_schema_rejects_a_non_normalized_email(pool: PgPool) {
     let error = sqlx::query("INSERT INTO users (email, password_hash) VALUES ($1, $2)")
         .bind("User@Example.com")
@@ -114,9 +180,5 @@ async fn the_schema_rejects_a_non_normalized_email(pool: PgPool) {
     );
     assert_eq!(database_error.constraint(), Some("users_email_normalized"));
 
-    let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
-        .fetch_one(&pool)
-        .await
-        .expect("count users");
-    assert_eq!(users, 0);
+    assert_eq!(count_users(&pool).await, 0);
 }
