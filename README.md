@@ -16,18 +16,26 @@ Everything runs in Docker. The host needs only Docker, `make` and `openssl`.
 
 ## Commands
 
-    make env        # generate .env with a random Postgres password (other targets do it for you)
-    make build      # build the dev images
-    make up         # start Postgres
-    make api-dev    # run the API on http://localhost:8080, rebuilt and restarted on every save
-    make web-dev    # Vite dev server on http://localhost:5173
-    make check      # every gate CI runs, in the same order
-    make hooks      # enable the pre-commit hook (formatting)
-    make clean      # remove containers and volumes
+    make env          # generate .env with a random Postgres password (other targets do it for you)
+    make build        # build the dev images
+    make up           # start Postgres
+    make api-lock     # update Cargo.lock after adding or changing a dependency
+    make api-prepare  # regenerate api/.sqlx after changing a query or a migration
+    make api-dev      # run the API on http://localhost:8080, rebuilt and restarted on every save
+    make web-dev      # Vite dev server on http://localhost:5173
+    make check        # every gate CI runs, in the same order
+    make hooks        # enable the pre-commit hook (formatting)
+    make clean        # remove containers and volumes
 
 Single gates: `api-fmt-check`, `api-lint`, `api-test`, `api-build`, `api-deny`, and
 `web-format`, `web-format-check`, `web-lint`, `web-typecheck`, `web-test`, `web-build`.
 `make api-shell` and `make web-shell` open a shell in each container.
+
+## Database tests
+
+`make api-test` starts Postgres: every store test runs on its own new database. The runner keeps a
+`_sqlx_test` schema in the development database, and the database of a failed test stays there for
+inspection until a later run.
 
 ## Postgres password
 
