@@ -1,4 +1,5 @@
 mod argon2_password_hasher;
+mod postgres_user_repository;
 
 #[cfg(test)]
 mod test_support;
