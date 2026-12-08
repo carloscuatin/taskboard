@@ -5,7 +5,8 @@ RUN apt-get update && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/* \
     && rustup component add rustfmt clippy rust-analyzer \
     && cargo install cargo-deny --locked \
-    && cargo install watchexec-cli --locked --version 2.8.0
+    && cargo install watchexec-cli --locked --version 2.8.0 \
+    && cargo install sqlx-cli --locked --version 0.9.1 --no-default-features --features postgres
 
 ARG UID=1000
 ARG GID=1000

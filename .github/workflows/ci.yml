@@ -35,6 +35,7 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://taskboard:ci-${{ github.run_id }}@localhost:5432/taskboard
+      SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@v7
         with:

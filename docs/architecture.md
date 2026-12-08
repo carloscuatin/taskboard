@@ -10,10 +10,10 @@ The four API crates and the Vue app build, and every gate passes. The domain has
 `Email` and `Password`, which can only be obtained by parsing text, an opaque `PasswordHash`, an
 opaque `UserId` and the `User` entity that holds an id, an email and a password hash.
 `application` has the register user and login use cases with their ports, `UserRepository`
-(`add` and `find_by_email`), `PasswordHasher` and `PasswordVerifier`. `adapters` has its first
-adapter, `Argon2PasswordHasher`, which implements the two password ports with argon2id and computes
-the decoy hash of the login. No endpoint or table uses it yet, nothing implements `UserRepository`,
-and login does not issue tokens yet.
+(`add` and `find_by_email`), `PasswordHasher` and `PasswordVerifier`. `adapters` has two adapters:
+`Argon2PasswordHasher`, which implements the two password ports with argon2id and computes the decoy
+hash of the login, and `PostgresUserRepository`, which implements `UserRepository` on the `users`
+table with sqlx. No endpoint uses them yet, and login does not issue tokens yet.
 
 ## Decisions
 
@@ -28,14 +28,20 @@ repository, so a contract change and its client land in one pull request.
 depends on `domain`; `adapters` (Postgres, hashing, tokens) depends on `application` and `domain`;
 `api` (HTTP and wiring) depends on `application` and `adapters`. The compiler rejects an import
 against the arrow. `cargo deny` closes the other gap: `sqlx`, `argon2`, `jsonwebtoken`, `axum`,
-`utoipa` and `tokio` may be dependencies of the outer crates only.
+`utoipa` and `tokio` may be dependencies of the outer crates only. One that no crate uses yet is
+banned outright until it is added, and the crates allowed to use `tokio` include the third-party
+ones that run on it.
 
 **Ports are traits in `application`** whose methods return a `Send` future
 (`-> impl Future<Output = ...> + Send`), because a plain `async fn` in a public trait cannot promise
 `Send`. A use case is generic over its ports and is tested with hand-written doubles and a minimal
 `block_on` from the standard library, with no runtime, database or third-party crate. An adapter is
 tested against the real library it wraps; the hashing tests build a tokio runtime inside the test
-and need no database.
+and need no database, while the store tests run against Postgres 18, each on a new database with
+the migrations applied.
+
+**Queries are checked at compile time** against the schema. Their metadata is committed in
+`api/.sqlx/`, so building and CI compilation need no running database.
 
 **Everything runs in Docker.** Rust, Node and Postgres never run on the host, because build scripts
 and procedural macros of third-party crates would otherwise execute on it. Build output and
@@ -67,8 +73,13 @@ validated in CI and the local hook only checks formatting).
   with no trimming and no composition rules.
 - The identity of a user is their email address in its normalized form: trimmed and lowercased as
   ASCII. Internationalized domains are accepted in their `xn--` form only.
-- A user id is an opaque 128-bit number that the store assigns, never the domain. It fits a
-  Postgres `uuid` exactly and reveals nothing about how many users exist.
+- A user id is an opaque 128-bit number that the store assigns, never the domain. It is a random
+  (version 4) Postgres `uuid`, so it reveals nothing about how many users exist or when they joined.
+- The database keeps the normalized email unique and rejects one that is not normalized. A repeated
+  email is detected by the insert itself, with no lookup before it, and leaves no error in the
+  database log.
+- An error from the store keeps the SQLSTATE code and the constraint name, never the values of the
+  row, because errors end up in logs.
 - Login answers an unknown email and a wrong password with the same single error. When the email is
   unknown the password is still verified once, against a decoy hash computed with the real hasher,
   and the result is discarded, so the two cases take the same time.
@@ -80,6 +91,8 @@ validated in CI and the local hook only checks formatting).
 - In a file the main type comes first, then its inherent `impl`, then its trait impls.
 - The error of a type lives in an `error.rs` next to it. Private helpers that get their own file sit
   there too, named after what they hold, such as `rules.rs` or `blocking.rs`.
+- Migrations live in `api/crates/adapters/migrations/`, one per schema change, and are never edited
+  once merged.
 - Unit tests live in a `tests.rs` child module (`#[cfg(test)] mod tests;`), so they can reach the
   private fields of their parent.
 - A comment says why, never what: it stays only if deleting it leaves something that the code does
