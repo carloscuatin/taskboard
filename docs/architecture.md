@@ -68,6 +68,9 @@ validated in CI and the local hook only checks formatting).
   PHC string, and verification uses the cost written in that string, so older hashes keep working
   after the cost changes. A hash that cannot be read or checked is a fault, never a wrong password.
 - Hashing and verifying run on the blocking thread pool, so they do not stall other requests.
+- At most four of them run at once in the process, which bounds their memory to about 76 MiB; the
+  rest wait their turn. Every copy of the hasher shares the limit, and a slot is freed when its
+  computation ends, even if the request that asked for it is gone.
 - A short-lived access token (JWT, 15 minutes) and an opaque refresh token, stored hashed and
   rotated on every use. Reusing a rotated token revokes the whole token family.
 - Tokens travel in `httpOnly`, `Secure`, `SameSite=Lax` cookies. Requests that change state also
