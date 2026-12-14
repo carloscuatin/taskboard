@@ -1,16 +1,24 @@
 mod config;
+mod error;
+mod register;
+mod router;
 mod server;
+
+#[cfg(test)]
+mod test_support;
 
 use std::env;
 use std::error::Error;
 use std::process::ExitCode;
 
-use axum::Router;
-use taskboard_adapters::PostgresDatabase;
+use taskboard_adapters::{Argon2PasswordHasher, PostgresDatabase};
+use taskboard_application::RegisterUser;
 use tokio::net::TcpListener;
 use tracing::{error, info};
 
 use config::Config;
+use error::describe;
+use router::router;
 
 // Inside the container it has to accept any address for Compose to publish the port.
 const LISTEN_ADDRESS: &str = "0.0.0.0:8080";
@@ -37,26 +45,16 @@ async fn run() -> Result<(), Box<dyn Error>> {
     database.migrate().await?;
     info!("migrations applied");
 
+    let register_user = RegisterUser::new(database.user_repository(), Argon2PasswordHasher::new());
+    let app = router(register_user);
+
     let listener = TcpListener::bind(LISTEN_ADDRESS).await?;
     let shutdown = server::shutdown_signal()?;
     info!("listening on {LISTEN_ADDRESS}");
-    server::serve(listener, Router::new(), shutdown).await?;
+    server::serve(listener, app, shutdown).await?;
 
     database.close().await;
     info!("database closed");
 
     Ok(())
-}
-
-/// The description of an error followed by the description of each of its causes.
-fn describe(error: &dyn Error) -> String {
-    let mut description = error.to_string();
-    let mut cause = error.source();
-
-    while let Some(next) = cause {
-        description = format!("{description}: {next}");
-        cause = next.source();
-    }
-
-    description
 }
