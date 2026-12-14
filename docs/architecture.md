@@ -40,6 +40,10 @@ tested against the real library it wraps; the hashing tests build a tokio runtim
 and need no database, while the store tests run against Postgres 18, each on a new database with
 the migrations applied.
 
+**Migrations are applied when the server starts**, from `adapters`, so an empty database needs no
+manual step. `api` never names a type of the database library: it gets a `PostgresDatabase`, which
+opens the pool, migrates it and hands out the repositories.
+
 **Queries are checked at compile time** against the schema. Their metadata is committed in
 `api/.sqlx/`, so building and CI compilation need no running database.
 
