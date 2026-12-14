@@ -41,9 +41,9 @@ api-lock:       env ; $(API) cargo fetch
 # Regenerates api/.sqlx after a query or a migration changes. It needs the database.
 api-prepare:    env ; docker compose run --rm api sh -c \
                       'sqlx migrate run --source crates/adapters/migrations && cargo sqlx prepare --workspace -- --all-targets --locked'
-# Rebuilds and restarts the API on every save under crates/ or in a Cargo.toml. --no-deps because
-# the API does not use the database yet; drop it once the server needs Postgres, and run make up first.
-api-dev:        env ; docker compose run --rm --no-deps --service-ports api \
+# Rebuilds and restarts the API on every save under crates/ or in a Cargo.toml, starting Postgres
+# first if it is not running.
+api-dev:        env ; docker compose run --rm --service-ports api \
                       watchexec --restart --watch crates --watch Cargo.toml --exts rs,toml -- cargo run -p taskboard-api
 api-shell:      env ; docker compose run --rm api bash
 
