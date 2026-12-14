@@ -12,7 +12,9 @@ use std::env;
 use std::error::Error;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
+use governor::clock::DefaultClock;
 use taskboard_adapters::{Argon2PasswordHasher, PostgresDatabase};
 use taskboard_application::RegisterUser;
 use tokio::net::TcpListener;
@@ -20,12 +22,15 @@ use tracing::{error, info};
 
 use config::Config;
 use error::describe;
-use governor::clock::DefaultClock;
 use rate_limit::{ClientLimiter, forget_idle_periodically, registration_quota};
 use router::router;
 
 // Inside the container it has to accept any address for Compose to publish the port.
 const LISTEN_ADDRESS: &str = "0.0.0.0:8080";
+
+// Docker kills the process 10 seconds after asking it to stop, so the database has to be closed
+// before that.
+const DRAIN_LIMIT: Duration = Duration::from_secs(8);
 
 // `main` returns an exit code, not a `Result`: a returned error is printed with `Debug`, which may
 // show more than its description.
@@ -60,7 +65,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let listener = TcpListener::bind(LISTEN_ADDRESS).await?;
     let shutdown = server::shutdown_signal()?;
     info!("listening on {LISTEN_ADDRESS}");
-    server::serve(listener, app, shutdown).await?;
+    server::serve(listener, app, shutdown, DRAIN_LIMIT).await?;
 
     database.close().await;
     info!("database closed");

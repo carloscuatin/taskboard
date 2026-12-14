@@ -45,6 +45,10 @@ the migrations applied.
 manual step. `api` never names a type of the database library: it gets a `PostgresDatabase`, which
 opens the pool, migrates it and hands out the repositories.
 
+**Stopping has a time limit.** On SIGTERM or Ctrl-C the server takes no new connections and gives
+the requests in flight 8 seconds to finish, then closes the database and exits, so that a client
+that never finishes its request cannot make Docker kill the process.
+
 **The edge is tested without a socket.** The router is generic over the ports, so its tests build
 it with their own doubles and send it requests directly, with no database or hashing.
 
@@ -90,7 +94,7 @@ validated in CI and the local hook only checks formatting).
 - Input is validated at the edge, and domain errors are translated to HTTP without leaking
   internals.
 - An error answer is JSON `{code, message}`: `invalid_body`, `body_too_large` (over 4096 bytes),
-  `invalid_email`, `password_too_short`, `password_too_long` and `internal`. No message repeats what
+  `invalid_email`, `password_too_short`, `password_too_long`, `too_many_requests` and `internal`. No message repeats what
   was received, and a body with a field that is not expected is rejected.
 - A password is 15 to 128 characters, counted as Unicode code points. It is kept exactly as typed,
   with no trimming and no composition rules.
