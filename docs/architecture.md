@@ -76,6 +76,10 @@ validated in CI and the local hook only checks formatting).
 - Registration answers a new and a taken email with the same `202` and no body, and logs nothing
   about the taken one. Until addresses are verified, someone who registers an email and then logs in
   with the same password learns whether it was free.
+- Registration is limited per address of the connection, never one taken from a header: 5 requests
+  in a burst, then one every 12 minutes, rejected ones included. IPv6 clients are counted by their
+  /64. Past the budget the answer is `429 too_many_requests` with `Retry-After`, without reading the
+  body. The budgets live in memory, and those that are full again are dropped every minute.
 - An unexpected failure answers a generic error and is logged with its chain of causes, never with
   the request body, the email or the password.
 - Authorization is decided by the user's role in the project of the resource (`owner`, `editor`,

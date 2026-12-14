@@ -7,8 +7,7 @@ use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
 
 use super::*;
-use crate::router::router;
-use crate::test_support::{GatedHasher, MemoryStore};
+use crate::test_support::{GatedHasher, MemoryStore, test_router};
 
 #[tokio::test]
 async fn stops_when_asked() {
@@ -30,7 +29,7 @@ async fn stops_when_asked() {
 #[tokio::test]
 async fn answers_a_request_in_flight_before_stopping() {
     let hasher = GatedHasher::default();
-    let app = router(RegisterUser::new(MemoryStore::default(), hasher.clone()));
+    let app = test_router(RegisterUser::new(MemoryStore::default(), hasher.clone()));
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let address = listener.local_addr().expect("an address");
     let (stop, stopped) = oneshot::channel::<()>();

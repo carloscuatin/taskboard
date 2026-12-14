@@ -1,12 +1,20 @@
 use std::cell::RefCell;
 use std::io::{self, Write};
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Once};
 
-use taskboard_application::{AddUserError, BoxError, PasswordHasher, UserRepository};
+use axum::Router;
+use axum::extract::connect_info::MockConnectInfo;
+
+use governor::clock::DefaultClock;
+use taskboard_application::{AddUserError, BoxError, PasswordHasher, RegisterUser, UserRepository};
 use taskboard_domain::{Email, Password, PasswordHash, User};
 use tokio::sync::Notify;
 use tracing::Level;
+
+use crate::rate_limit::{ClientLimiter, registration_quota};
+use crate::router::router;
 
 /// A store in memory. Its clones share the users, so a test keeps one to look at them.
 #[derive(Clone, Default)]
@@ -84,6 +92,18 @@ impl PasswordHasher for GatedHasher {
         self.release.notified().await;
         Ok(fake_hash(&password))
     }
+}
+
+/// The router with a limiter of its own, as if every request came from the same client.
+pub fn test_router<R, H>(register_user: RegisterUser<R, H>) -> Router
+where
+    R: UserRepository + 'static,
+    H: PasswordHasher + 'static,
+{
+    let limiter = ClientLimiter::new(registration_quota(), DefaultClock::default());
+    let peer = SocketAddr::from(([192, 0, 2, 1], 40000));
+
+    router(register_user, Arc::new(limiter)).layer(MockConnectInfo(peer))
 }
 
 thread_local! {

@@ -1,5 +1,6 @@
 mod config;
 mod error;
+mod rate_limit;
 mod register;
 mod router;
 mod server;
@@ -10,6 +11,7 @@ mod test_support;
 use std::env;
 use std::error::Error;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use taskboard_adapters::{Argon2PasswordHasher, PostgresDatabase};
 use taskboard_application::RegisterUser;
@@ -18,6 +20,8 @@ use tracing::{error, info};
 
 use config::Config;
 use error::describe;
+use governor::clock::DefaultClock;
+use rate_limit::{ClientLimiter, forget_idle_periodically, registration_quota};
 use router::router;
 
 // Inside the container it has to accept any address for Compose to publish the port.
@@ -46,7 +50,12 @@ async fn run() -> Result<(), Box<dyn Error>> {
     info!("migrations applied");
 
     let register_user = RegisterUser::new(database.user_repository(), Argon2PasswordHasher::new());
-    let app = router(register_user);
+    let limiter = Arc::new(ClientLimiter::new(
+        registration_quota(),
+        DefaultClock::default(),
+    ));
+    tokio::spawn(forget_idle_periodically(Arc::clone(&limiter)));
+    let app = router(register_user, limiter);
 
     let listener = TcpListener::bind(LISTEN_ADDRESS).await?;
     let shutdown = server::shutdown_signal()?;

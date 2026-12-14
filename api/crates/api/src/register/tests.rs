@@ -6,8 +6,7 @@ use taskboard_application::RegisterUser;
 use tower::ServiceExt;
 
 use super::*;
-use crate::router::router;
-use crate::test_support::{FakeHasher, Logs, MemoryStore};
+use crate::test_support::{FakeHasher, Logs, MemoryStore, test_router};
 
 const EMAIL: &str = "user@example.com";
 const PASSWORD: &str = "horse-battery-staple";
@@ -15,7 +14,7 @@ const PASSWORD: &str = "horse-battery-staple";
 type Answer = (StatusCode, HeaderMap, Bytes);
 
 fn app(store: &MemoryStore) -> Router {
-    router(RegisterUser::new(store.clone(), FakeHasher::default()))
+    test_router(RegisterUser::new(store.clone(), FakeHasher::default()))
 }
 
 async fn post(app: &Router, email: &str, password: &str) -> Answer {
@@ -56,7 +55,7 @@ fn app_with_hasher(store: &MemoryStore) -> (Router, FakeHasher) {
     let hasher = FakeHasher::default();
 
     (
-        router(RegisterUser::new(store.clone(), hasher.clone())),
+        test_router(RegisterUser::new(store.clone(), hasher.clone())),
         hasher,
     )
 }

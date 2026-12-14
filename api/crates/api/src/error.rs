@@ -1,8 +1,9 @@
 use std::error::Error;
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use taskboard_application::BoxError;
@@ -17,6 +18,8 @@ pub enum ApiError {
     BodyTooLarge,
     InvalidEmail(EmailError),
     InvalidPassword(PasswordError),
+    /// How long the client has to wait.
+    TooManyRequests(Duration),
     Internal(BoxError),
 }
 
@@ -79,6 +82,7 @@ impl IntoResponse for ApiError {
                 };
                 (StatusCode::UNPROCESSABLE_ENTITY, code, error.to_string())
             }
+            ApiError::TooManyRequests(wait) => return too_many_requests(wait),
             ApiError::Internal(cause) => {
                 error!("{}", describe(cause.as_ref()));
                 (
@@ -91,6 +95,22 @@ impl IntoResponse for ApiError {
 
         (status, Json(ErrorBody { code, message })).into_response()
     }
+}
+
+fn too_many_requests(wait: Duration) -> Response {
+    // Rounded up, so that a client that waits this long is not turned away again.
+    let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+    let body = ErrorBody {
+        code: "too_many_requests",
+        message: "too many requests, try again later".to_owned(),
+    };
+
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [(header::RETRY_AFTER, seconds.to_string())],
+        Json(body),
+    )
+        .into_response()
 }
 
 /// The description of an error followed by the description of each of its causes.
