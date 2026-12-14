@@ -82,6 +82,9 @@ validated in CI and the local hook only checks formatting).
   `viewer`); the global `admin` role only manages users.
 - Input is validated at the edge, and domain errors are translated to HTTP without leaking
   internals.
+- An error answer is JSON `{code, message}`: `invalid_body`, `body_too_large` (over 4096 bytes),
+  `invalid_email`, `password_too_short`, `password_too_long` and `internal`. No message repeats what
+  was received, and a body with a field that is not expected is rejected.
 - A password is 15 to 128 characters, counted as Unicode code points. It is kept exactly as typed,
   with no trimming and no composition rules.
 - The identity of a user is their email address in its normalized form: trimmed and lowercased as

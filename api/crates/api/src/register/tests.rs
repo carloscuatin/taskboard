@@ -15,16 +15,21 @@ const PASSWORD: &str = "horse-battery-staple";
 type Answer = (StatusCode, HeaderMap, Bytes);
 
 fn app(store: &MemoryStore) -> Router {
-    router(RegisterUser::new(store.clone(), FakeHasher))
+    router(RegisterUser::new(store.clone(), FakeHasher::default()))
 }
 
 async fn post(app: &Router, email: &str, password: &str) -> Answer {
-    let request = Request::post("/auth/register")
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(
-            json!({ "email": email, "password": password }).to_string(),
-        ))
-        .expect("a valid request");
+    let body = json!({ "email": email, "password": password }).to_string();
+
+    send(app, Some("application/json"), body).await
+}
+
+async fn send(app: &Router, content_type: Option<&str>, body: String) -> Answer {
+    let mut request = Request::post("/auth/register");
+    if let Some(content_type) = content_type {
+        request = request.header(header::CONTENT_TYPE, content_type);
+    }
+    let request = request.body(Body::from(body)).expect("a valid request");
 
     let response = app.clone().oneshot(request).await.expect("a response");
     let status = response.status();
@@ -34,6 +39,26 @@ async fn post(app: &Router, email: &str, password: &str) -> Answer {
         .expect("a body");
 
     (status, headers, body)
+}
+
+/// The status and the `code` of an error answer, which has to be JSON.
+fn rejection((status, headers, body): &Answer) -> (StatusCode, String) {
+    assert_eq!(headers[header::CONTENT_TYPE], "application/json");
+    let answered: Value = serde_json::from_slice(body).expect("a JSON body");
+
+    (
+        *status,
+        answered["code"].as_str().expect("a code").to_owned(),
+    )
+}
+
+fn app_with_hasher(store: &MemoryStore) -> (Router, FakeHasher) {
+    let hasher = FakeHasher::default();
+
+    (
+        router(RegisterUser::new(store.clone(), hasher.clone())),
+        hasher,
+    )
 }
 
 #[tokio::test]
@@ -114,4 +139,101 @@ async fn logs_a_failure_with_its_cause_and_without_credentials() {
     assert!(errors[0].contains("connection refused"));
     assert!(!text.contains(EMAIL));
     assert!(!text.contains(PASSWORD));
+}
+
+#[tokio::test]
+async fn rejects_an_invalid_email_before_hashing() {
+    let store = MemoryStore::default();
+    let (app, hasher) = app_with_hasher(&store);
+
+    let answer = post(&app, "not-an-email", PASSWORD).await;
+
+    let expected = (StatusCode::UNPROCESSABLE_ENTITY, "invalid_email".to_owned());
+    assert_eq!(rejection(&answer), expected);
+    assert_eq!(hasher.calls(), 0);
+    assert!(store.users().is_empty());
+}
+
+#[tokio::test]
+async fn rejects_a_password_outside_the_policy_before_hashing() {
+    let (app, hasher) = app_with_hasher(&MemoryStore::default());
+
+    let short = post(&app, EMAIL, &"a".repeat(14)).await;
+    let long = post(&app, EMAIL, &"a".repeat(129)).await;
+
+    let status = StatusCode::UNPROCESSABLE_ENTITY;
+    assert_eq!(rejection(&short), (status, "password_too_short".to_owned()));
+    assert_eq!(rejection(&long), (status, "password_too_long".to_owned()));
+    assert_eq!(hasher.calls(), 0);
+}
+
+#[tokio::test]
+async fn rejects_a_body_that_is_not_json() {
+    let (app, hasher) = app_with_hasher(&MemoryStore::default());
+    let valid = json!({ "email": EMAIL, "password": PASSWORD }).to_string();
+
+    let untyped = send(&app, None, valid).await;
+    let broken = send(&app, Some("application/json"), r#"{"email":"#.to_owned()).await;
+
+    let code = "invalid_body".to_owned();
+    assert_eq!(
+        rejection(&untyped),
+        (StatusCode::UNSUPPORTED_MEDIA_TYPE, code.clone())
+    );
+    assert_eq!(rejection(&broken), (StatusCode::BAD_REQUEST, code));
+    assert_eq!(hasher.calls(), 0);
+}
+
+#[tokio::test]
+async fn rejects_a_body_without_exactly_the_expected_fields() {
+    let store = MemoryStore::default();
+    let app = app(&store);
+    let bodies = [
+        json!({ "email": EMAIL }),
+        json!({ "email": EMAIL, "password": PASSWORD, "role": "admin" }),
+        json!({ "email": EMAIL, "password": 123456789012345_u64 }),
+    ];
+
+    for body in bodies {
+        let answer = send(&app, Some("application/json"), body.to_string()).await;
+
+        let expected = (StatusCode::UNPROCESSABLE_ENTITY, "invalid_body".to_owned());
+        assert_eq!(rejection(&answer), expected, "{body}");
+    }
+    assert!(store.users().is_empty());
+}
+
+#[tokio::test]
+async fn never_echoes_a_rejected_body() {
+    let app = app(&MemoryStore::default());
+    let number = r#"{"email":"probe@example.com","password":12345678901234567890}"#;
+
+    let answers = [
+        send(&app, Some("application/json"), number.to_owned()).await,
+        post(&app, "probe-value@@example.com", PASSWORD).await,
+    ];
+
+    for (_, headers, body) in answers {
+        let answered = format!("{headers:?} {}", String::from_utf8_lossy(&body));
+        for sent in ["12345678901234567890", "probe@example.com", "probe-value"] {
+            assert!(!answered.contains(sent), "the answer repeats {sent}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn rejects_a_body_over_four_kib_before_hashing() {
+    let (app, hasher) = app_with_hasher(&MemoryStore::default());
+    let body = json!({ "email": EMAIL, "password": PASSWORD }).to_string();
+
+    // Trailing spaces leave the JSON valid, so only its size differs.
+    let over = send(&app, Some("application/json"), format!("{body:<4097}")).await;
+
+    let expected = (StatusCode::PAYLOAD_TOO_LARGE, "body_too_large".to_owned());
+    assert_eq!(rejection(&over), expected);
+    assert_eq!(hasher.calls(), 0);
+
+    let (status, _, _) = send(&app, Some("application/json"), format!("{body:<4096}")).await;
+
+    assert_eq!(status, StatusCode::ACCEPTED);
 }

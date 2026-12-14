@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Once};
 
 use taskboard_application::{AddUserError, BoxError, PasswordHasher, UserRepository};
@@ -46,10 +47,21 @@ impl UserRepository for MemoryStore {
     }
 }
 
-pub struct FakeHasher;
+/// Its clones share the count of calls.
+#[derive(Clone, Default)]
+pub struct FakeHasher {
+    calls: Arc<AtomicUsize>,
+}
+
+impl FakeHasher {
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
 
 impl PasswordHasher for FakeHasher {
     async fn hash(&self, password: Password) -> Result<PasswordHash, BoxError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(fake_hash(&password))
     }
 }
