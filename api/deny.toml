@@ -10,7 +10,8 @@ version = 2
 [licenses]
 version = 2
 private = { ignore = true }
-allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib"]
+# BSD-3-Clause is part of the license of matchit, the router inside axum.
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib", "BSD-3-Clause"]
 
 [bans]
 multiple-versions = "warn"
@@ -27,9 +28,15 @@ deny = [
   { name = "sqlx-postgres", wrappers = ["sqlx", "sqlx-macros-core"] },
   { name = "argon2", wrappers = ["taskboard-adapters"] },
   { name = "jsonwebtoken" },
-  { name = "axum" },
+  { name = "axum", wrappers = ["taskboard-api"] },
+  # So no inner layer can answer HTTP through it.
+  { name = "axum-core", wrappers = ["axum"] },
   { name = "utoipa" },
-  { name = "tokio", wrappers = ["taskboard-adapters", "sqlx-core", "sqlx-macros-core", "tokio-stream"] },
+  { name = "tokio", wrappers = [
+    "taskboard-adapters", "taskboard-api",
+    "sqlx-core", "sqlx-macros-core", "tokio-stream",
+    "axum", "hyper", "hyper-util", "tower",
+  ] },
 ]
 
 [sources]

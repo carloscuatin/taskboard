@@ -13,7 +13,8 @@ opaque `UserId` and the `User` entity that holds an id, an email and a password 
 (`add` and `find_by_email`), `PasswordHasher` and `PasswordVerifier`. `adapters` has two adapters:
 `Argon2PasswordHasher`, which implements the two password ports with argon2id and computes the decoy
 hash of the login, and `PostgresUserRepository`, which implements `UserRepository` on the `users`
-table with sqlx. No endpoint uses them yet, and login does not issue tokens yet.
+table with sqlx. `api` is an HTTP server that opens and migrates the database at startup and serves
+`POST /auth/register`. Login has no endpoint and does not issue tokens yet.
 
 ## Decisions
 
@@ -26,8 +27,8 @@ repository, so a contract change and its client land in one pull request.
 
 **Layers are crates.** `domain` has no workspace dependencies; `application` (use cases and ports)
 depends on `domain`; `adapters` (Postgres, hashing, tokens) depends on `application` and `domain`;
-`api` (HTTP and wiring) depends on `application` and `adapters`. The compiler rejects an import
-against the arrow. `cargo deny` closes the other gap: `sqlx`, `argon2`, `jsonwebtoken`, `axum`,
+`api` (HTTP and wiring) depends on `domain`, `application` and `adapters`, and parses what it
+receives into domain types. The compiler rejects an import against the arrow. `cargo deny` closes the other gap: `sqlx`, `argon2`, `jsonwebtoken`, `axum`,
 `utoipa` and `tokio` may be dependencies of the outer crates only. One that no crate uses yet is
 banned outright until it is added, and the crates allowed to use `tokio` include the third-party
 ones that run on it.
@@ -39,6 +40,17 @@ ones that run on it.
 tested against the real library it wraps; the hashing tests build a tokio runtime inside the test
 and need no database, while the store tests run against Postgres 18, each on a new database with
 the migrations applied.
+
+**Migrations are applied when the server starts**, from `adapters`, so an empty database needs no
+manual step. `api` never names a type of the database library: it gets a `PostgresDatabase`, which
+opens the pool, migrates it and hands out the repositories.
+
+**Stopping has a time limit.** On SIGTERM or Ctrl-C the server takes no new connections and gives
+the requests in flight 8 seconds to finish, then closes the database and exits, so that a client
+that never finishes its request cannot make Docker kill the process.
+
+**The edge is tested without a socket.** The router is generic over the ports, so its tests build
+it with their own doubles and send it requests directly, with no database or hashing.
 
 **Queries are checked at compile time** against the schema. Their metadata is committed in
 `api/.sqlx/`, so building and CI compilation need no running database.
@@ -60,15 +72,30 @@ validated in CI and the local hook only checks formatting).
   PHC string, and verification uses the cost written in that string, so older hashes keep working
   after the cost changes. A hash that cannot be read or checked is a fault, never a wrong password.
 - Hashing and verifying run on the blocking thread pool, so they do not stall other requests.
+- At most four of them run at once in the process, which bounds their memory to about 76 MiB; the
+  rest wait their turn. Every copy of the hasher shares the limit, and a slot is freed when its
+  computation ends, even if the request that asked for it is gone.
 - A short-lived access token (JWT, 15 minutes) and an opaque refresh token, stored hashed and
   rotated on every use. Reusing a rotated token revokes the whole token family.
 - Tokens travel in `httpOnly`, `Secure`, `SameSite=Lax` cookies. Requests that change state also
   need an anti-CSRF header.
 - Login and registration are rate limited, and their errors never reveal whether an email exists.
+- Registration answers a new and a taken email with the same `202` and no body, and logs nothing
+  about the taken one. Until addresses are verified, someone who registers an email and then logs in
+  with the same password learns whether it was free.
+- Registration is limited per address of the connection, never one taken from a header: 5 requests
+  in a burst, then one every 12 minutes, rejected ones included. IPv6 clients are counted by their
+  /64. Past the budget the answer is `429 too_many_requests` with `Retry-After`, without reading the
+  body. The budgets live in memory, and those that are full again are dropped every minute.
+- An unexpected failure answers a generic error and is logged with its chain of causes, never with
+  the request body, the email or the password.
 - Authorization is decided by the user's role in the project of the resource (`owner`, `editor`,
   `viewer`); the global `admin` role only manages users.
 - Input is validated at the edge, and domain errors are translated to HTTP without leaking
   internals.
+- An error answer is JSON `{code, message}`: `invalid_body`, `body_too_large` (over 4096 bytes),
+  `invalid_email`, `password_too_short`, `password_too_long`, `too_many_requests` and `internal`. No message repeats what
+  was received, and a body with a field that is not expected is rejected.
 - A password is 15 to 128 characters, counted as Unicode code points. It is kept exactly as typed,
   with no trimming and no composition rules.
 - The identity of a user is their email address in its normalized form: trimmed and lowercased as

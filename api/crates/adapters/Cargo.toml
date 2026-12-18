@@ -9,7 +9,7 @@ publish.workspace = true
 taskboard-application = { path = "../application" }
 taskboard-domain = { path = "../domain" }
 argon2 = "0.6.0"
-tokio = { version = "1.54.1", features = ["rt"] }
+tokio = { version = "1.54.1", features = ["rt", "sync"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "uuid"] }
 
 [lints]
