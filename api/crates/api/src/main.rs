@@ -28,8 +28,8 @@ use router::router;
 // Inside the container it has to accept any address for Compose to publish the port.
 const LISTEN_ADDRESS: &str = "0.0.0.0:8080";
 
-// Docker kills the process 10 seconds after asking it to stop, so the database has to be closed
-// before that.
+// Shorter than the `stop_grace_period` of compose.yaml, so that the database is closed before the
+// process is killed.
 const DRAIN_LIMIT: Duration = Duration::from_secs(8);
 
 // `main` returns an exit code, not a `Result`: a returned error is printed with `Debug`, which may

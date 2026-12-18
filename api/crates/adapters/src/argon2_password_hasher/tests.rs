@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
@@ -143,6 +144,12 @@ fn keeps_the_slot_of_an_abandoned_job_until_it_ends() {
             let slots = Arc::clone(&slots);
             async move { run_blocking(&slots, second).await }
         });
+
+        // Gives the second job the chance to start if it did not need the slot. Nothing reports
+        // that a job stays waiting, so only time can show it.
+        tokio::task::yield_now().await;
+        thread::sleep(Duration::from_millis(100));
+        assert!(starts.try_recv().is_err());
 
         release_first
             .send(())

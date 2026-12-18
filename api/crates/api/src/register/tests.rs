@@ -80,6 +80,8 @@ async fn answers_a_taken_email_like_a_new_one() {
     let app = app(&store);
     let first = post(&app, EMAIL, PASSWORD).await;
     let stored = store.users();
+    assert_eq!(first.0, StatusCode::ACCEPTED);
+    assert!(first.2.is_empty());
 
     let second = post(&app, EMAIL, "correct-horse-battery").await;
 
