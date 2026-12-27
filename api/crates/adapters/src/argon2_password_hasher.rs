@@ -3,16 +3,21 @@ mod error;
 
 pub use error::Argon2Error;
 
+use std::sync::Arc;
+
 use argon2::password_hash::{self, PasswordHasher as _, PasswordVerifier as _, phc};
 use argon2::{Algorithm, Argon2, Params, Version};
 use taskboard_application::{BoxError, PasswordHasher, PasswordVerifier};
 use taskboard_domain::{Password, PasswordHash};
+use tokio::sync::Semaphore;
 
 use blocking::run_blocking;
 
 #[derive(Debug, Clone)]
 pub struct Argon2PasswordHasher {
     argon2: Argon2<'static>,
+    // Behind an `Arc` so that every copy of the hasher counts against the same limit.
+    slots: Arc<Semaphore>,
 }
 
 impl Argon2PasswordHasher {
@@ -21,6 +26,9 @@ impl Argon2PasswordHasher {
     const MEMORY_KIB: u32 = 19 * 1024;
     const ITERATIONS: u32 = 2;
     const PARALLELISM: u32 = 1;
+
+    // Each hash holds `MEMORY_KIB` while it runs, so this bounds them to about 76 MiB.
+    const MAX_CONCURRENT_HASHES: usize = 4;
 
     const DECOY_TEXT: &str = "text behind the decoy hash";
 
@@ -43,6 +51,7 @@ impl Argon2PasswordHasher {
     fn with_params(params: Params) -> Self {
         Self {
             argon2: Argon2::new(Algorithm::Argon2id, Version::V0x13, params),
+            slots: Arc::new(Semaphore::new(Self::MAX_CONCURRENT_HASHES)),
         }
     }
 }
@@ -57,7 +66,7 @@ impl PasswordHasher for Argon2PasswordHasher {
     async fn hash(&self, password: Password) -> Result<PasswordHash, BoxError> {
         let argon2 = self.argon2.clone();
 
-        let hash = run_blocking(move || {
+        let hash = run_blocking(&self.slots, move || {
             argon2
                 .hash_password(password.expose().as_bytes())
                 .map(|hash| PasswordHash::new(hash.to_string()))
@@ -74,7 +83,7 @@ impl PasswordVerifier for Argon2PasswordHasher {
         let argon2 = self.argon2.clone();
         let hash = hash.clone();
 
-        let result = run_blocking(move || {
+        let result = run_blocking(&self.slots, move || {
             let parsed_hash =
                 phc::PasswordHash::new(hash.as_str()).map_err(Argon2Error::UnreadableHash)?;
 

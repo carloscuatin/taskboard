@@ -21,7 +21,7 @@ Everything runs in Docker. The host needs only Docker, `make` and `openssl`.
     make up           # start Postgres
     make api-lock     # update Cargo.lock after adding or changing a dependency
     make api-prepare  # regenerate api/.sqlx after changing a query or a migration
-    make api-dev      # run the API on http://localhost:8080, rebuilt and restarted on every save
+    make api-dev      # start Postgres and run the API on http://localhost:8080, restarted on save
     make web-dev      # Vite dev server on http://localhost:5173
     make check        # every gate CI runs, in the same order
     make hooks        # enable the pre-commit hook (formatting)
@@ -42,7 +42,10 @@ inspection until a later run.
 The Postgres password lives in `.env`, which is git-ignored. Every `make` target that calls Docker
 Compose creates it if it is missing; `make env` does the same on its own and never overwrites an
 existing file. Calling `docker compose` directly without `.env` fails with a message pointing here.
-If port 5432 is already taken on your machine, set `POSTGRES_PORT` in `.env`.
+Registration allows 5 requests in a burst and then one every 12 minutes per client. Locally, every
+request from the host counts as the same client; restarting the API resets the count.
+
+If port 5432 or 8080 is already taken on your machine, set `POSTGRES_PORT` or `API_PORT` in `.env`.
 
 Postgres applies `POSTGRES_PASSWORD` only when it initializes an empty volume. If the `pgdata` volume
 already exists with another password, the API and host clients fail with `password authentication
